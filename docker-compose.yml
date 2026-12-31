@@ -1,0 +1,74 @@
+# SOPDS as a stack: the application (SOPDS + nginx) and PostgreSQL run as two containers.
+# Copy .env.example to .env and adjust the values, then:  docker compose up -d
+name: sopds
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sopds
+      POSTGRES_USER: sopds
+      POSTGRES_PASSWORD: ${DB_PASS:-sopds}
+      TZ: ${TIME_ZONE:-Europe/Moscow}
+    volumes:
+      # database files (PostgreSQL 17); keep this folder, it is your catalog and your settings
+      - ${PGDATA_PATH:-./pgdata}:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sopds -d sopds"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    # no published port: only the sopds container needs the database
+
+  sopds:
+    build:
+      context: .
+      args:
+        SOPDS_REF: ${SOPDS_REF:-master}
+    image: ${SOPDS_IMAGE:-sopds-stack:local}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: sopds
+      DB_USER: sopds
+      DB_PASS: ${DB_PASS:-sopds}
+      TIME_ZONE: ${TIME_ZONE:-Europe/Moscow}
+      SOPDS_ROOT_LIB: /library
+      SOPDS_INPX_ENABLE: ${SOPDS_INPX_ENABLE:-True}
+      SOPDS_LANGUAGE: ${SOPDS_LANGUAGE:-ru-RU}
+      # first-start setup only (a new, empty database): the administrator account
+      SOPDS_SU_NAME: ${SOPDS_SU_NAME:-admin}
+      SOPDS_SU_EMAIL: ${SOPDS_SU_EMAIL:-admin@localhost}
+      SOPDS_SU_PASS: ${SOPDS_SU_PASS:-admin}
+      # needed if the web interface is opened through an HTTPS reverse proxy, e.g. https://sopds.example.org
+      CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-}
+      SOPDS_TMBOT_ENABLE: ${SOPDS_TMBOT_ENABLE:-False}
+      SOPDS_TELEBOT_API_TOKEN: ${SOPDS_TELEBOT_API_TOKEN:-}
+      SOPDS_TELEGRAM_USER_NAME: ${SOPDS_TELEGRAM_USER_NAME:-}
+    volumes:
+      - ${LIBRARY_PATH:-./library}:/library:ro
+    ports:
+      - "${SOPDS_PORT:-8001}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/web/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    # Optional: own IP address in the LAN through an existing macvlan network. In that case
+    # remove "ports" above and attach sopds to both networks (the database stays on "default"):
+    #networks:
+    #  default:
+    #  lan:
+    #    ipv4_address: 192.168.0.50
+
+#networks:
+#  lan:
+#    external: true
+#    name: your-macvlan-network

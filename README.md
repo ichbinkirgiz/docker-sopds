@@ -1,3 +1,5 @@
+> This branch runs SOPDS and PostgreSQL as a stack of two containers, see [STACK.md](STACK.md).
+
 Запускает в докере <a href="https://github.com/ichbinkirgiz/sopds">вот этот</a> SOPDS каталог через nginx.
 Спасибо [@deathmond1987](https://github.com/deathmond1987)
 
