@@ -1,11 +1,9 @@
 FROM python:3.12-alpine3.24 AS build-stage
-LABEL maintainer="mail@zveronline.ru"
+LABEL org.opencontainers.image.authors="ichbinkirgiz"
 
 WORKDIR /sopds
 
-# Branch of ichbinkirgiz/sopds to build (e.g. --build-arg SOPDS_REF=update for testing)
-ARG SOPDS_REF=master
-ADD https://github.com/ichbinkirgiz/sopds/archive/refs/heads/${SOPDS_REF}.zip /sopds.zip
+ADD https://github.com/ichbinkirgiz/sopds/archive/refs/heads/master.zip /sopds.zip
 ARG FB2C_I386=https://github.com/rupor-github/fb2converter/releases/download/v1.78.5/fb2c-linux-386.zip
 ARG FB2C_ARM64=https://github.com/rupor-github/fb2converter/releases/download/v1.78.5/fb2c-linux-arm64.zip
 
@@ -40,7 +38,6 @@ RUN apk add --no-cache -U tzdata build-base libxml2-dev libxslt-dev postgresql-d
 RUN DB_NAME=x DB_USER=x DB_PASS=x DB_HOST=x DB_PORT=x TIME_ZONE=UTC python3 manage.py collectstatic --noinput
 
 FROM python:3.12-alpine3.24 AS production-stage
-LABEL maintainer="mail@zveronline.ru"
 
 # PostgreSQL is NOT part of this image: run it as a separate container (see docker-compose.yml)
 ENV LANG=ru_RU.UTF-8 \
@@ -60,7 +57,7 @@ ENV LANG=ru_RU.UTF-8 \
     MIGRATE="True" \
     CSRF_TRUSTED_ORIGINS="" \
     CONV_LOG="/sopds/opds_catalog/log" \
-    VERSION="0.47-devel"
+    VERSION="0.5-stack"
 
 COPY --from=build-stage /sopds /sopds
 COPY --from=build-stage /usr/local/lib/python3.12/site-packages/ /usr/local/lib/python3.12/site-packages/
