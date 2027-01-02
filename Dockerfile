@@ -1,10 +1,12 @@
-FROM python:3.10.9-alpine3.16 AS build-stage
+FROM python:3.12-alpine3.24 AS build-stage
+LABEL org.opencontainers.image.authors="ichbinkirgiz"
 
 WORKDIR /sopds
 
-ADD https://github.com/ichbinkirgiz/sopds/archive/refs/heads/master.zip /sopds.zip
-ARG FB2C_I386=https://github.com/rupor-github/fb2converter/releases/latest/download/fb2c-linux-386.zip
-ARG FB2C_ARM64=https://github.com/rupor-github/fb2converter/releases/latest/download/fb2c-linux-amd64.zip
+#ADD https://github.com/ichbinkirgiz/sopds/archive/refs/heads/clean-static.zip /sopds.zip
+COPY sopds.zip /sopds.zip 
+ARG FB2C_I386=https://github.com/rupor-github/fb2converter/releases/download/v1.78.5/fb2c-linux-386.zip
+ARG FB2C_ARM64=https://github.com/rupor-github/fb2converter/releases/download/v1.78.5/fb2c-linux-arm64.zip
 
 RUN apk add --no-cache -U unzip \
     && unzip /sopds.zip && rm /sopds.zip && mv sopds-*/* ./
@@ -12,8 +14,9 @@ RUN apk add --no-cache -U unzip \
 COPY scripts/fb2conv /fb2conv
 COPY scripts/superuser.exp .
 
+# postgresql-dev is only needed if psycopg2 has to be compiled (no wheel available)
 RUN apk add --no-cache -U tzdata build-base libxml2-dev libxslt-dev postgresql-dev libffi-dev libc-dev jpeg-dev zlib-dev curl \
-    && pip3 install --upgrade pip setuptools 'psycopg2-binary>=2.8,<2.9' \
+    && pip3 install --upgrade pip setuptools \
     && pip3 install --upgrade -r requirements.txt \
     && if [ $(uname -m) = "aarch64" ]; then \
         curl -L -o /fb2c_linux.zip ${FB2C_ARM64}; \
@@ -32,15 +35,19 @@ RUN apk add --no-cache -U tzdata build-base libxml2-dev libxslt-dev postgresql-d
     && mkdir -p /sopds/tmp/ \
     && chmod ugo+w /sopds/tmp/
 
-FROM python:3.10.9-alpine3.16 AS production-stage
+# Django admin files (and the project's own static files) for nginx; settings need dummy DB variables
+RUN DB_NAME=x DB_USER=x DB_PASS=x DB_HOST=x DB_PORT=x TIME_ZONE=UTC python3 manage.py collectstatic --noinput
 
-ENV DB_USER="sopds" \
+FROM python:3.12-alpine3.24 AS production-stage
+
+# PostgreSQL is NOT part of this image: run it as a separate container (see docker-compose.yml)
+ENV LANG=ru_RU.UTF-8 \
+    DB_USER="sopds" \
     DB_NAME="sopds" \
     DB_PASS="sopds" \
-    DB_HOST="" \
-    DB_PORT="" \
-    EXT_DB="False" \
-    TIME_ZONE="Europe/Berlin" \
+    DB_HOST="db" \
+    DB_PORT="5432" \
+    TIME_ZONE="Europe/Moscow" \
     SOPDS_ROOT_LIB="/library" \
     SOPDS_INPX_ENABLE="True" \
     SOPDS_LANGUAGE="ru-RU" \
@@ -48,20 +55,26 @@ ENV DB_USER="sopds" \
     SOPDS_SU_EMAIL="admin@localhost" \
     SOPDS_SU_PASS="admin" \
     SOPDS_TMBOT_ENABLE="False" \
-    MIGRATE="False" \
+    MIGRATE="True" \
+    CSRF_TRUSTED_ORIGINS="" \
     CONV_LOG="/sopds/opds_catalog/log" \
-    VERSION="0.47-devel"
+    VERSION="0.5-stack"
 
 COPY --from=build-stage /sopds /sopds
-COPY --from=build-stage /usr/local/lib/python3.10/site-packages/ /usr/local/lib/python3.10/site-packages/
-COPY scripts/start.sh /start.sh
+COPY --from=build-stage /usr/local/lib/python3.12/site-packages/ /usr/local/lib/python3.12/site-packages/
 
-RUN apk add --no-cache -U bash libxml2 libxslt libffi libjpeg zlib postgresql expect \
-    && chmod +x /start.sh
+# tzdata: Django (zoneinfo) needs the time zone database for TIME_ZONE
+RUN apk add --no-cache -U libxml2 libxslt libffi libjpeg zlib tzdata expect nginx bash
+RUN pip install supervisor --no-cache-dir
+RUN sed -i "s/DEBUG = True/DEBUG = False/g" /sopds/sopds/settings.py
+COPY configs/nginx.conf /etc/nginx/
+COPY configs/supervisord.conf /etc/supervisord.conf
+COPY --chmod=755 scripts/wait_pg.sh /usr/local/bin/wait_pg.sh
+COPY --chmod=700 scripts/start.sh /start.sh
 
 WORKDIR /sopds
 
-VOLUME /var/lib/pgsql
-EXPOSE 8001
+EXPOSE 80
 
 ENTRYPOINT ["/start.sh"]
+CMD ["supervisord", "-n", "-c", "/etc/supervisord.conf" ]
