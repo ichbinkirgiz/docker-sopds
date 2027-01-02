@@ -4,6 +4,7 @@ name: sopds
 
 services:
   db:
+    container_name: sopds_db
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
@@ -23,10 +24,7 @@ services:
     # no published port: only the sopds container needs the database
 
   sopds:
-    build:
-      context: .
-      args:
-        SOPDS_REF: ${SOPDS_REF:-master}
+    container_name: sopds_app
     image: ${SOPDS_IMAGE:-sopds-stack:local}
     restart: unless-stopped
     depends_on:

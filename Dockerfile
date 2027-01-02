@@ -3,7 +3,8 @@ LABEL org.opencontainers.image.authors="ichbinkirgiz"
 
 WORKDIR /sopds
 
-ADD https://github.com/ichbinkirgiz/sopds/archive/refs/heads/master.zip /sopds.zip
+#ADD https://github.com/ichbinkirgiz/sopds/archive/refs/heads/clean-static.zip /sopds.zip
+COPY sopds.zip /sopds.zip 
 ARG FB2C_I386=https://github.com/rupor-github/fb2converter/releases/download/v1.78.5/fb2c-linux-386.zip
 ARG FB2C_ARM64=https://github.com/rupor-github/fb2converter/releases/download/v1.78.5/fb2c-linux-arm64.zip
 
